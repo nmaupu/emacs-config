@@ -5,6 +5,7 @@
 ;; - SPC m d w  (org)  -> "worked on it today": append <today> to the heading
 ;; - SPC m d y  (org)  -> same with the last working day (Friday on Monday)
 ;; - SPC n O           -> toggle TODO.org in a right-side popup
+;; - SPC n o           -> open TODO.org in the current window (full pane)
 ;; - SPC n T           -> add a TODO/STRT/DONE entry to TODO.org from anywhere
 ;; - SPC n D           -> build the async daily and copy it to the clipboard
 ;;     * yesterday: every heading dated with the last working day
@@ -154,21 +155,38 @@
 
 ;;; Output
 
-(defun my/daily-format (yesterday today)
-  (mapconcat #'identity
-             (append '("Async daily" "What I did yesterday")
-                     (mapcar (lambda (s) (concat "• " s)) yesterday)
-                     '("What I expect to do today?")
-                     (mapcar (lambda (s) (concat "• " s)) today))
-             "\n"))
+(defun my/daily--day-word (date &optional now)
+  "\"yesterday\" if DATE (YYYY-MM-DD) is the day before NOW, else its day name."
+  (let* ((d (decode-time (or now (current-time))))
+         (yday (format-time-string
+                "%Y-%m-%d"
+                (encode-time (list 0 0 12 (1- (decoded-time-day d))
+                                   (decoded-time-month d) (decoded-time-year d)
+                                   nil -1 nil)))))
+    (if (equal date yday)
+        "yesterday"
+      ;; fixed English names, independent of `system-time-locale'
+      (aref ["Monday" "Tuesday" "Wednesday" "Thursday" "Friday" "Saturday" "Sunday"]
+            (1- (string-to-number
+                 (format-time-string "%u" (date-to-time (concat date " 12:00")))))))))
+
+(defun my/daily-format (yesterday today &optional date)
+  "Markdown daily (**bold**, pasted into Slack). DATE is the \"yesterday\" date (default: last working day)."
+  (let ((bullets (lambda (items) (mapconcat (lambda (s) (concat "- " s)) items "\n"))))
+    (concat (format "**What I did %s:**\n\n"
+                    (my/daily--day-word (or date (my/daily--last-working-day))))
+            (funcall bullets yesterday)
+            "\n\n**What I expect to do today:**\n\n"
+            (funcall bullets today))))
 
 (defun my/org-async-daily ()
   "Build the async daily and copy it to the clipboard."
   (interactive)
   (require 'org)
-  (let* ((yesterday (my/daily-yesterday-items))
+  (let* ((date (my/daily--last-working-day))
+         (yesterday (my/daily-yesterday-items date))
          (today (my/daily--pick-today (my/daily-today-candidates))))
-    (kill-new (my/daily-format yesterday today))
+    (kill-new (my/daily-format yesterday today date))
     (message "Async daily copied (%d yesterday, %d today)"
              (length yesterday) (length today))))
 
@@ -245,6 +263,31 @@ If it's displayed in a regular window instead, just select that window."
           (win (select-window win))
           (t (pop-to-buffer (or buf (find-file-noselect file)))))))
 
+(defun my/org-open-todo-full ()
+  "Open ~/org/TODO.org in the current window as a regular buffer.
+Closes the right-side popup first if it's open."
+  (interactive)
+  (let* ((file (expand-file-name "TODO.org" org-directory))
+         (buf (or (find-buffer-visiting file) (find-file-noselect file)))
+         (win (get-buffer-window buf)))
+    (when win
+      (cond ((and (fboundp '+popup-window-p) (+popup-window-p win))
+             (with-no-warnings (+popup/close win t)))
+            ((and (fboundp 'popper-popup-p) (popper-popup-p buf))
+             (delete-window win))))
+    ;; never replace a popup window's buffer: move to a regular window
+    (when (and (fboundp '+popup-window-p) (+popup-window-p))
+      (when-let* ((w (seq-find (lambda (w) (not (+popup-window-p w)))
+                              (window-list))))
+        (select-window w)))
+    (with-current-buffer buf
+      (when (bound-and-true-p +popup-buffer-mode)
+        (with-no-warnings (+popup-buffer-mode -1))))
+    ;; bypass popup rules (Doom + popper) so it lands in this window
+    (let ((display-buffer-alist nil)
+          (switch-to-buffer-obey-display-actions nil))
+      (switch-to-buffer buf))))
+
 (map! :after org
       :map org-mode-map
       :localleader
@@ -256,4 +299,5 @@ If it's displayed in a regular window instead, just select that window."
       (:prefix "n"
        :desc "Async daily → clipboard" "D" #'my/org-async-daily
        :desc "Quick add TODO entry"     "T" #'my/org-quick-add
-       :desc "Toggle TODO.org popup"    "O" #'my/org-open-todo))
+       :desc "Toggle TODO.org popup"    "O" #'my/org-open-todo
+       :desc "Open TODO.org full pane"  "o" #'my/org-open-todo-full))
