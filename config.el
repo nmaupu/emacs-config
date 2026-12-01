@@ -192,9 +192,19 @@
 (add-hook! 'before-save-hook #'before-save-hook-jsonnet)
 
 
-;; Display workspace name in modeline
+;; Display workspace and project names in modeline.
+;; The workspace name is only shown when it differs from the project name
+;; (e.g. a buffer from another project opened in the current workspace).
 (after! doom-modeline
-  (setq! doom-modeline-persp-name t))
+  (setq! doom-modeline-persp-name t
+         doom-modeline-project-name t)
+  (defadvice! +modeline-hide-redundant-persp-name-a (fn)
+    :around #'doom-modeline-segment--persp-name
+    (let ((ws (and (bound-and-true-p persp-mode)
+                   (safe-persp-name (get-current-persp)))))
+      (unless (and ws (equal (doom-modeline-project-name)
+                             (format " [%s] " ws)))
+        (funcall fn)))))
 
 ;; Show indicators in the left fringe
 (after! flycheck
