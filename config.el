@@ -98,15 +98,15 @@
 (map! :nivem "C-S-<up>"    #'evil-window-increase-height)
 (map! :nivem "C-S-<down>"  #'evil-window-decrease-height)
 
-; Save with C-s
+                                        ; Save with C-s
 (map! :ni "C-s" #'save-buffer)
 
 (map! :nvm "-" 'dired-jump)
 
 ;; Navigate through workspaces
-; previous ws
+                                        ; previous ws
 (map! "M-<left>" #'+workspace/switch-left)
-; next ws
+                                        ; next ws
 (map! "M-<right>" #'+workspace/switch-right)
 
 (map! :after dired
@@ -167,29 +167,18 @@
 (defun before-save-hook-custom ()
   (unless (eql (with-current-buffer (current-buffer) major-mode)
                'markdown-mode))
-    (delete-trailing-whitespace)
-    (doom/delete-trailing-newlines)
-)
+  (delete-trailing-whitespace)
+  (doom/delete-trailing-newlines)
+  )
 
-(defun before-save-hook-terraform ()
-  (when (eq major-mode 'terraform-mode)
-    (terraform-format-buffer))
-)
-
-(defun before-save-hook-go ()
-  (when (derived-mode-p 'go-mode 'go-ts-mode)
-    (lsp-format-buffer))
-)
-
-(defun before-save-hook-jsonnet ()
-  (when (eq major-mode 'jsonnet-mode)
-    (jsonnet-reformat-buffer))
-)
-
-(add-hook! 'before-save-hook #'before-save-hook-go)
 (add-hook! 'before-save-hook #'before-save-hook-custom)
-(add-hook! 'before-save-hook #'before-save-hook-terraform)
-(add-hook! 'before-save-hook #'before-save-hook-jsonnet)
+
+;; Format on save is handled by Doom's :editor format module (apheleia).
+;; set-formatter! already defers itself until apheleia is loaded.
+;; go/go-ts-mode -> gofmt (apheleia default, nothing to do)
+(set-formatter! 'terraform :modes '(terraform-mode))   ; default is opentofu
+(set-formatter! 'jsonnetfmt '("jsonnetfmt" "-") :modes '(jsonnet-mode))
+(set-formatter! 'alejandra '("alejandra" "--quiet") :modes '(nix-mode nix-ts-mode))
 
 
 ;; Display workspace and project names in modeline.
@@ -251,13 +240,13 @@
 (set-popup-rules!
   '(
     (" log\\*" :slot -1)
-   )
-)
+    )
+  )
 
 ;; Disabling buggy treemacs git mode
 (after! treemacs
   (treemacs-git-mode -1)
-)
+  )
 ;; Add a magit command to amend last commit and force push to the current branch
 (defun git-amend-force-push ()
   "Git amend last commit and force push to pushremote"
@@ -266,7 +255,7 @@
   (magit-commit-extend)
   (magit-push-current-to-pushremote "-f")
   (magit-mode-quit-window t)
-)
+  )
 (map! :map magit-mode-map
       :n "C-f" #'git-amend-force-push)
 
@@ -282,7 +271,7 @@
   ;; (setq jsonnet-library-search-directories (append (list (concat (projectile-project-root) "deploy/vendor")) (list (concat (projectile-project-root) "deploy"))))
   (setq jsonnet-library-search-directories '("/home/nmaupu/work/perso/gotomation/deploy/vendor" "/home/nmaupu/work/perso/gotomation/deploy"))
   (setq jsonnet-indent-level 2)
-)
+  )
 
 ;; treesitter configuration
 
@@ -325,7 +314,7 @@
 ;; https://discourse.doomemacs.org/t/permanently-display-workspaces-in-the-tab-bar/4088
 ;;(load! "misc/ws.el")
 
-; claude-code.el - Claude Code CLI integration
+                                        ; claude-code.el - Claude Code CLI integration
 (use-package! claude-code
   :config
   (setq claude-code-terminal-backend 'eat)
@@ -351,12 +340,12 @@
 ;; bar cursor in claude buffers. Must be top-level after! eat, not nested.
 (after! eat
   (advice-add #'eat--set-cursor :around
-    (lambda (orig terminal state)
-      (funcall orig terminal
-               (if (and (string-prefix-p "*claude" (buffer-name))
-                        (eq state :invisible))
-                   :bar
-                 state)))))
+              (lambda (orig terminal state)
+                (funcall orig terminal
+                         (if (and (string-prefix-p "*claude" (buffer-name))
+                                  (eq state :invisible))
+                             :bar
+                           state)))))
 
 (after! paren
   (add-hook 'show-paren-mode-hook
@@ -401,14 +390,14 @@
     :after (lsp-mode)
     :demand t
     :custom
-    (lsp-nix-nil-formatter ["nixfmt"])))
+    (lsp-nix-nil-formatter ["alejandra" "--quiet"])))
 
 (after! lsp-mode
   (use-package! nix-mode
     :hook (nix-mode . lsp-deferred)
     :ensure t))
 
-; Fixing some highlight colors
+                                        ; Fixing some highlight colors
 (after! lsp-mode
   (custom-set-faces!
     '(lsp-face-highlight-textual
@@ -427,8 +416,25 @@
       (when (equal method "semgrep/rulesRefreshed")
         (lsp--info "Ignored semgrep/rulesRefreshed notification")
         t))) ;; returning non-nil makes `:before-until` stop the chain
-(advice-add 'lsp--on-notification :before-until #'ak-lsp-ignore-semgrep-rulesRefreshed))
+  (advice-add 'lsp--on-notification :before-until #'ak-lsp-ignore-semgrep-rulesRefreshed))
 
 (setq evil-search-module 'evil-search)
 (custom-set-faces!
-    '(lazy-highlight :background "color-226" :foreground "black"))
+  '(lazy-highlight :background "color-226" :foreground "black"))
+
+
+(after! magit
+  ;; 1. Echo area/mode line shows a useful line for pre-commit failures,
+  ;;    e.g. "Helm dependency locks are tracked.......Failed"
+  (add-to-list 'magit-process-error-message-regexps
+               "^\\(.*\\.\\.\\.Failed\\)$" t)
+
+  ;; 2. Open the process buffer automatically when a git command fails
+  (defun my/magit-display-process-buffer-on-error (orig arg &rest args)
+    (let* ((buf  (if (processp arg) (process-buffer arg) (car args)))
+           (code (apply orig arg args)))
+      (when (and (integerp code) (/= code 0) (buffer-live-p buf))
+        (display-buffer buf))
+      code))
+  (advice-add 'magit-process-finish :around
+              #'my/magit-display-process-buffer-on-error))

@@ -74,7 +74,6 @@
 (package! inheritenv)
 (package! claude-code :recipe (:host github :repo "stevemolitor/claude-code.el" :files ("*.el")))
 
-(package! nix-mode)
 (package! org-tree-slide)
 (package! visual-fill-column)
 
