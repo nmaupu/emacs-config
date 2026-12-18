@@ -243,10 +243,6 @@
     )
   )
 
-;; Disabling buggy treemacs git mode
-(after! treemacs
-  (treemacs-git-mode -1)
-  )
 ;; Add a magit command to amend last commit and force push to the current branch
 (defun git-amend-force-push ()
   "Git amend last commit and force push to pushremote"
