@@ -416,7 +416,8 @@
 
 (setq evil-search-module 'evil-search)
 (custom-set-faces!
-  '(lazy-highlight :background "color-226" :foreground "black"))
+  '((lazy-highlight evil-ex-lazy-highlight)
+    :background "#ff79c6" :foreground "black" :weight bold))
 
 
 (after! magit
