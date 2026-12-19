@@ -9,7 +9,7 @@
 ;; - SPC n T           -> add a TODO/STRT/DONE entry to TODO.org from anywhere
 ;; - SPC n D           -> build the async daily and copy it to the clipboard
 ;;     * yesterday: every heading dated with the last working day
-;;     * today:     picked interactively among open TODO/STRT headings,
+;;     * today:     picked interactively among open TODO/STRT/AGNT headings,
 ;;                  free text accepted (M-RET forces typed text if it
 ;;                  partially matches a candidate)
 ;;
@@ -119,13 +119,13 @@
 ;;; Today
 
 (defun my/daily-today-candidates (&optional file)
-  "Labels of open TODO/STRT headings of FILE, STRT first."
+  "Labels of open TODO/STRT/AGNT headings of FILE, STRT/AGNT first."
   (let (strt todo)
     (my/daily--with-file (or file (car (my/daily--files)))
       (org-map-entries
        (lambda ()
          (pcase (org-get-todo-state)
-           ("STRT" (push (my/daily--label) strt))
+           ((or "STRT" "AGNT") (push (my/daily--label) strt))
            ("TODO" (push (my/daily--label) todo))))
        nil 'file))
     (delete-dups (append (nreverse strt) (nreverse todo)))))
@@ -196,11 +196,11 @@
   "Pseudo-parent meaning \"add at the end of the file\".")
 
 (defun my/daily--open-headings ()
-  "Alist (LABEL . POS) of open TODO/STRT headings of the current buffer."
+  "Alist (LABEL . POS) of open TODO/STRT/AGNT headings of the current buffer."
   (delq nil
         (org-map-entries
          (lambda ()
-           (when (member (org-get-todo-state) '("TODO" "STRT"))
+           (when (member (org-get-todo-state) '("TODO" "STRT" "AGNT"))
              (cons (my/daily--label) (point))))
          nil 'file)))
 

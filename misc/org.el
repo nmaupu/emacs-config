@@ -9,6 +9,9 @@
 
 ;;; TODO workflow
 ;; - STRT          -> appends today's <date> to the heading (unless it already has one)
+;; - AGNT (C-c C-t g) -> started by a Pi agent: sends the task to an agent in a
+;;                    background workmux worktree, then dates it like STRT
+;;                    (misc/todo-agent.el)
 ;; - DONE/KILL     -> appends <date> (or " <date>" if a date is already there)
 ;; - ARCHIVE       -> same as DONE, then moves the subtree to TODO-old.org
 ;; - SPC m s D     -> archives every DONE/KILL entry of the file at once
@@ -23,6 +26,16 @@
   (unless (member "ARCHIVE(a)" (car org-todo-keywords))
     (setf (car org-todo-keywords)
           (append (car org-todo-keywords) '("ARCHIVE(a)"))))
+  ;; AGNT: STRT done by a Pi agent (misc/todo-agent.el), right after STRT,
+  ;; same face.
+  (unless (member "AGNT(g)" (car org-todo-keywords))
+    (let* ((kws (car org-todo-keywords))
+           (pos (1+ (or (cl-position "STRT(s)" kws :test #'equal)
+                        (cl-position "|" kws :test #'equal)))))
+      (setf (car org-todo-keywords)
+            (append (seq-take kws pos) '("AGNT(g)") (seq-drop kws pos)))))
+  (when-let* ((face (cdr (assoc "STRT" org-todo-keyword-faces))))
+    (add-to-list 'org-todo-keyword-faces (cons "AGNT" face)))
   (setq org-archive-save-context-info nil ; no :ARCHIVE_TIME: etc. properties
         org-archive-reversed-order t))    ; newest archived entries on top
 

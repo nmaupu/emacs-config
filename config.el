@@ -305,6 +305,7 @@
 (load! "misc/bazel.el")
 (load! "misc/org.el")
 (load! "misc/org-daily.el")
+(load! "misc/todo-agent.el")
 
 ;; TODO Debug
 ;; https://discourse.doomemacs.org/t/permanently-display-workspaces-in-the-tab-bar/4088
@@ -363,11 +364,17 @@
               (let ((proc (start-process "xclip" "*Messages*" "xclip" "-selection" "clipboard")))
                 (process-send-string proc text)
                 (process-send-eof proc))))))
+  ;; Failures (e.g. daemon without X access: "Can't open display") must
+  ;; read as "no clipboard", never as content: xclip's error text would
+  ;; become the latest kill and break org-archive-subtree / yank.
   (setq interprogram-paste-function
         (lambda ()
-          (let ((xclip-output (shell-command-to-string "xclip -o -selection clipboard")))
-            (unless (string= (car kill-ring) xclip-output)
-              xclip-output)))))
+          (with-temp-buffer
+            (when (eql 0 (ignore-errors
+                           (call-process "xclip" nil '(t nil) nil
+                                         "-o" "-selection" "clipboard")))
+              (let ((out (buffer-string)))
+                (unless (string= (car kill-ring) out) out)))))))
 
 ;;
 ;; Force projectile to ignore home directory
