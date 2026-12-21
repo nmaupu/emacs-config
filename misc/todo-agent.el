@@ -13,6 +13,9 @@
 ;;   profile) are inherited from parent tasks / #+PROPERTY:, AGENT_WORKTREE
 ;;   only counts on the task itself. Only missing/unknown values are asked;
 ;;   an asked repo/profile is saved on the task.
+;;   C-c C-x p offers the three keys and completes their values: repo labels
+;;   and profiles from the helper (cached `my/todo-agent-completion-ttl' s),
+;;   the heading's slug for AGENT_WORKTREE (any other name accepted).
 ;; - The task gets an org :ID:; workmux-todo stores it in the worktree.
 ;; - prefix X merge / approve-merge / local (workmux-finish.sh) call
 ;;   `my/todo-agent-state-by-id' and `my/todo-agent-mark-done-by-id' through
@@ -336,6 +339,53 @@ back. Returns the `workmux-todo start' process, or nil."
                           name (or prev "no state")))
              (delete-file prompt-file)
              (set-marker marker nil))))))))
+
+;;; Property completion (C-c C-x p, S-left/S-right in the drawer)
+
+(defvar org-default-properties)
+(defvar org-property-allowed-value-functions)
+
+(defconst my/todo-agent-properties '("AGENT_REPO" "AGENT_PROFILE" "AGENT_WORKTREE")
+  "Task properties read by the AGNT flow, offered as property keys.")
+
+(defvar my/todo-agent-completion-ttl 60
+  "Seconds the helper's repos/profiles stay cached for property completion.")
+
+(defvar my/todo-agent--cache nil
+  "Alist ((HELPER . SUBCOMMAND) TIME . LINES) of helper outputs.")
+
+(defun my/todo-agent--helper-lines (sub)
+  "Lines of `my/todo-agent-helper' SUB, cached; nil if the helper fails."
+  (let* ((key (cons my/todo-agent-helper sub))
+         (hit (assoc key my/todo-agent--cache)))
+    (if (and hit (< (- (float-time) (cadr hit)) my/todo-agent-completion-ttl))
+        (cddr hit)
+      (when-let* ((lines (ignore-errors (process-lines my/todo-agent-helper sub))))
+        (setf (alist-get key my/todo-agent--cache nil nil #'equal)
+              (cons (float-time) lines))
+        lines))))
+
+(defun my/todo-agent--prop-values (prop)
+  "Allowed values of PROP for `org-property-allowed-value-functions'.
+AGENT_REPO: repo labels, AGENT_PROFILE: Pi profiles (from the helper),
+AGENT_WORKTREE: the heading's slug, any other name allowed (:ETC).
+nil for other properties, or when there is nothing to offer."
+  (pcase prop
+    ("AGENT_REPO"
+     (mapcar (lambda (l) (car (split-string l "\t")))
+             (my/todo-agent--helper-lines "repos")))
+    ("AGENT_PROFILE" (my/todo-agent--helper-lines "profiles"))
+    ("AGENT_WORKTREE"
+     (when (and (derived-mode-p 'org-mode) (not (org-before-first-heading-p)))
+       (save-excursion
+         (org-back-to-heading t)
+         (let ((slug (my/todo-agent--slug (my/todo-agent--title))))
+           (unless (string-empty-p slug) (list slug ":ETC"))))))))
+
+(with-eval-after-load 'org
+  (dolist (p my/todo-agent-properties)
+    (add-to-list 'org-default-properties p t))
+  (add-hook 'org-property-allowed-value-functions #'my/todo-agent--prop-values))
 
 (provide 'todo-agent)
 ;;; todo-agent.el ends here

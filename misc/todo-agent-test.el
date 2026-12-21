@@ -486,6 +486,81 @@ run timers at once, so the AGNT flow runs synchronously."
     (my/todo-agent-test-goto "Set up")
     (should (equal (plist-get (my/todo-agent--task-at-point) :body) "Body"))))
 
+;;; Property completion (C-c C-x p)
+
+(ert-deftest todo-agent-prop-keys-offered ()
+  (with-temp-buffer
+    (org-mode)
+    (insert "* TODO A\n")
+    (let ((keys (org-buffer-property-keys nil t t)))
+      (dolist (k '("AGENT_REPO" "AGENT_PROFILE" "AGENT_WORKTREE"))
+        (should (member k keys))))))
+
+(ert-deftest todo-agent-prop-allowed-values ()
+  (my/todo-agent-test-with-fixture
+    (let ((my/todo-agent-helper (my/todo-agent-test-helper dir "true"))
+          (my/todo-agent--cache nil))
+      (my/todo-agent-test-goto "Check moments activity")
+      (should (equal (org-property-get-allowed-values nil "AGENT_REPO")
+                     '("myrepo" "other")))
+      (should (equal (org-property-get-allowed-values nil "AGENT_PROFILE")
+                     '("opus" "openai")))
+      ;; worktree: the heading slug, free text allowed, even from the body
+      (forward-line 4)
+      (let ((wt (org-property-get-allowed-values nil "AGENT_WORKTREE")))
+        (should (equal wt '("check-moments-activity")))
+        (should (get-text-property 0 'org-unrestricted (car wt))))
+      (should-not (org-property-get-allowed-values nil "OTHER")))))
+
+(ert-deftest todo-agent-prop-allowed-values-cached ()
+  (my/todo-agent-test-with-fixture
+    (let ((my/todo-agent-helper (my/todo-agent-test-helper dir "true"))
+          (my/todo-agent--cache nil)
+          (calls 0))
+      (advice-add 'process-lines :before (lambda (&rest _) (cl-incf calls))
+                  '((name . todo-agent-test-count)))
+      (unwind-protect
+          (progn
+            (my/todo-agent--prop-values "AGENT_REPO")
+            (my/todo-agent--prop-values "AGENT_REPO")
+            (should (= calls 1))
+            (let ((my/todo-agent-completion-ttl 0))
+              (my/todo-agent--prop-values "AGENT_REPO"))
+            (should (= calls 2)))
+        (advice-remove 'process-lines 'todo-agent-test-count)))))
+
+(ert-deftest todo-agent-prop-allowed-values-helper-missing ()
+  (with-temp-buffer
+    (org-mode)
+    (insert "* TODO A\n")
+    (let ((my/todo-agent-helper "/nonexistent/workmux-todo")
+          (my/todo-agent--cache nil))
+      (should-not (org-property-get-allowed-values nil "AGENT_REPO"))
+      (should-not (org-property-get-allowed-values nil "AGENT_PROFILE")))))
+
+(ert-deftest todo-agent-prop-worktree-before-first-heading ()
+  (with-temp-buffer
+    (org-mode)
+    (insert "#+TITLE: x\n")
+    (should-not (org-property-get-allowed-values nil "AGENT_WORKTREE"))))
+
+(ert-deftest todo-agent-prop-set-property-completion ()
+  (my/todo-agent-test-with-fixture
+    (let ((my/todo-agent-helper (my/todo-agent-test-helper dir "true"))
+          (my/todo-agent--cache nil)
+          seen)
+      (my/todo-agent-test-goto "Other task")
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_p coll _pred req &rest _)
+                   (push (list (mapcar #'car coll) req) seen)
+                   (caar coll))))
+        (org-set-property "AGENT_REPO" nil)
+        (org-set-property "AGENT_WORKTREE" nil))
+      (should (equal (nreverse seen)
+                     '((("myrepo" "other") t) (("other-task") nil))))
+      (should (equal (org-entry-get nil "AGENT_REPO") "myrepo"))
+      (should (equal (org-entry-get nil "AGENT_WORKTREE") "other-task")))))
+
 (ert-deftest todo-agent-daily-counts-agnt ()
   (let* ((f (make-temp-file "daily" nil ".org" "* TODO A\n* AGNT B\n* STRT C\n")))
     (unwind-protect
