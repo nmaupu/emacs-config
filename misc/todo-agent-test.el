@@ -179,6 +179,48 @@ Some body line with $HOME and \"quotes\"
     (should-not (string-search "DONE Check moments"
                                (my/todo-agent-test-file-string todo)))))
 
+;;; Reviewed PRs
+
+(ert-deftest todo-agent-log-review ()
+  (my/todo-agent-test-with-fixture
+    (let ((today (format-time-string "<%Y-%m-%d %a>"))
+          (url "https://github.com/o/r/pull/12"))
+      (should (equal (my/todo-agent-log-review "o/r" "12" "Bump \"x\" \\y $HOME" url)
+                     "added"))
+      (should (string-suffix-p
+               (concat "* TODO Other task\n"
+                       "* DONE Review PR o/r#12: Bump \"x\" \\y $HOME (" url ")" today "\n")
+               (my/todo-agent-test-file-string todo)))
+      (should (equal (my/todo-agent-log-review "o/r" "12" "again" url) "already"))
+      ;; prefix of an already logged URL: still added
+      (should (equal (my/todo-agent-log-review "o/r" "1" "one"
+                                               "https://github.com/o/r/pull/1")
+                     "added"))
+      (should (string-search "* DONE Review PR o/r#1: one"
+                             (my/todo-agent-test-file-string todo))))))
+
+(ert-deftest todo-agent-log-review-no-final-newline ()
+  (my/todo-agent-test-with-fixture
+    (with-temp-file todo (insert "* TODO a"))
+    (should (equal (my/todo-agent-log-review "o/r" "7" "t" "https://github.com/o/r/pull/7")
+                   "added"))
+    (should (string-prefix-p "* TODO a\n* DONE Review PR o/r#7: t"
+                             (my/todo-agent-test-file-string todo)))))
+
+(ert-deftest todo-agent-log-review-missing ()
+  (my/todo-agent-test-with-fixture
+    (delete-file todo)
+    (should (equal (my/todo-agent-log-review "o/r" "7" "t" "u") "missing"))))
+
+(ert-deftest todo-agent-log-review-conflict ()
+  (my/todo-agent-test-with-fixture
+    (with-current-buffer (find-file-noselect todo)
+      (goto-char (point-max))
+      (insert "* TODO Unsaved\n"))
+    (my/todo-agent-test-touch-on-disk todo "* TODO External\n")
+    (should (equal (my/todo-agent-log-review "o/r" "7" "t" "u") "conflict"))
+    (should-not (string-search "Review PR" (my/todo-agent-test-file-string todo)))))
+
 ;;; Task 4: SPC n O
 
 (defun my/todo-agent-test-heading-line (heading)

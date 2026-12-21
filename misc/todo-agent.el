@@ -20,6 +20,8 @@
 ;; - prefix X merge / approve-merge / local (workmux-finish.sh) call
 ;;   `my/todo-agent-state-by-id' and `my/todo-agent-mark-done-by-id' through
 ;;   emacsclient to offer marking the task DONE.
+;; - prefix X merge / approve-merge of someone else's PR (a review) call
+;;   `my/todo-agent-log-review' to log it in TODO.org as a DONE entry.
 ;;
 ;; No Doom macros here: misc/todo-agent-test.el loads it in `emacs -Q'.
 ;; Loaded from config.el at startup: org is only required when used.
@@ -176,6 +178,39 @@ Returns \"done\", \"already\" (DONE/KILL...), \"archived\", \"missing\",
     (cond (res)
           ((my/todo-agent--archived-p id) "archived")
           (t "missing"))))
+
+;;; Reviewed PRs (called from workmux-finish.sh through emacsclient)
+
+(defun my/todo-agent--review-entry (repo number title url)
+  (format "Review PR %s#%s: %s (%s)" repo number title url))
+
+(defun my/todo-agent-log-review (repo number title url)
+  "Log the merged PR NUMBER of REPO (owner/name), reviewed, in TODO.org.
+Appends a top-level DONE entry stamped today (like SPC n T):
+  * DONE Review PR REPO#NUMBER: TITLE (URL)<today>
+and saves. Returns \"added\", \"already\" (URL already in TODO.org, e.g.
+merge run again), \"missing\" (no TODO.org) or \"conflict\" (buffer has
+unsaved changes and the file changed on disk)."
+  (my/todo-agent--require-org)
+  (let ((file (my/todo-agent--todo-file)))
+    (if (not (file-exists-p file))
+        "missing"
+      (my/todo-agent--with-file file
+        (cond ((not (verify-visited-file-modtime (current-buffer))) "conflict")
+              ((progn (goto-char (point-min))
+                      ;; .../pull/1 must not match .../pull/12
+                      (re-search-forward
+                       (concat (regexp-quote url) "\\([^0-9]\\|$\\)") nil t))
+               "already")
+              (t (goto-char (point-max))
+                 (unless (bolp) (insert "\n"))
+                 (insert "* DONE "
+                         (my/todo-agent--review-entry repo number title url)
+                         "\n")
+                 (forward-line -1)
+                 (my/org-stamp-heading t)
+                 (save-buffer)
+                 "added"))))))
 
 ;;; SPC n O: send the task at point to an agent
 
