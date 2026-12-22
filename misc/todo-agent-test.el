@@ -612,5 +612,136 @@ run timers at once, so the AGNT flow runs synchronously."
                          '("A" "B" "C"))))
       (delete-file f))))
 
+;;; Agenda: excluded repos
+
+(defconst my/todo-agent-test-agenda
+  "#+PROPERTY: AGENT_REPO filerepo
+* TODO Plain task
+* TODO Hidden task
+:PROPERTIES:
+:AGENT_REPO: hidden
+:END:
+** TODO Hidden child
+** TODO Visible child
+:PROPERTIES:
+:AGENT_REPO: shown
+:END:
+* TODO Shown task
+:PROPERTIES:
+:AGENT_REPO: shown
+:END:
+* TODO Hidden dated <2026-11-12 Thu>
+:PROPERTIES:
+:AGENT_REPO: hidden
+:END:
+* TODO Shown dated <2026-11-12 Thu>
+")
+
+(defun my/todo-agent-test-agenda-titles (excluded build)
+  "Headings listed by BUILD (an agenda command) with EXCLUDED repos."
+  (require 'org-agenda)
+  (let* ((f (make-temp-file "agenda" nil ".org" my/todo-agent-test-agenda))
+         (org-agenda-files (list f))
+         (my/todo-agent-agenda-excluded-repos excluded)
+         (org-agenda-buffer-name "*todo-agent-test-agenda*")
+         (org-agenda-window-setup 'current-window)
+         (org-agenda-sticky nil))
+    (unwind-protect
+        (progn
+          (funcall build)
+          (with-current-buffer org-agenda-buffer-name
+            (let (titles)
+              (goto-char (point-min))
+              (while (re-search-forward ": *TODO \\([A-Za-z ]+[a-z]\\)" nil t)
+                (push (match-string-no-properties 1) titles))
+              (nreverse titles))))
+      (when (get-buffer org-agenda-buffer-name)
+        (kill-buffer org-agenda-buffer-name))
+      (when-let* ((b (find-buffer-visiting f)))
+        (kill-buffer b))
+      (delete-file f))))
+
+(ert-deftest todo-agent-agenda-skip-installed ()
+  (require 'org-agenda)
+  (should (eq org-agenda-skip-function-global #'my/todo-agent-agenda-skip)))
+
+(ert-deftest todo-agent-agenda-excluded-p ()
+  (with-temp-buffer
+    (insert my/todo-agent-test-agenda)
+    (org-mode)                          ; after: reads #+PROPERTY:
+    (cl-flet ((excluded-at (heading)
+                (goto-char (point-min))
+                (re-search-forward (concat "^\\*+ TODO " (regexp-quote heading)))
+                (my/todo-agent-agenda-excluded-p)))
+      (let ((my/todo-agent-agenda-excluded-repos nil))
+        (should-not (excluded-at "Hidden task")))
+      (let ((my/todo-agent-agenda-excluded-repos '("hidden")))
+        (should (excluded-at "Hidden task"))
+        (should (excluded-at "Hidden child"))      ; inherited
+        (should-not (excluded-at "Visible child")) ; overridden
+        (should-not (excluded-at "Plain task"))
+        (should-not (excluded-at "Shown task")))
+      (let ((my/todo-agent-agenda-excluded-repos '("filerepo")))
+        (should (excluded-at "Plain task"))        ; #+PROPERTY:
+        (should-not (excluded-at "Hidden task"))))))
+
+(ert-deftest todo-agent-agenda-wildcards ()
+  (let ((calls 0)
+        (process-environment (cons "HOME=/home/me" process-environment)))
+    (cl-letf (((symbol-function 'my/todo-agent--helper-lines)
+               (lambda (sub)
+                 (should (equal sub "repos"))
+                 (cl-incf calls)
+                 '("doom\t/home/me/.config/doom"
+                   "cocktails\t/home/me/work/perso/cocktails"
+                   "nix-config\t/home/me/work/perso/nix-config/"
+                   "bereal-sre-infra\t/home/me/work/pro/bereal/sre-infra"))))
+      (let ((my/todo-agent-agenda-excluded-repos '("doom" "~/work/perso/*")))
+        (should (my/todo-agent--repo-excluded-p "doom"))
+        (should (my/todo-agent--repo-excluded-p "cocktails"))
+        (should (my/todo-agent--repo-excluded-p "nix-config")) ; trailing /
+        (should-not (my/todo-agent--repo-excluded-p "bereal-sre-infra"))
+        (should-not (my/todo-agent--repo-excluded-p "unknown")))
+      ;; Label-only patterns never ask the helper.
+      (setq calls 0)
+      (let ((my/todo-agent-agenda-excluded-repos '("bereal-*" "do?m")))
+        (should (my/todo-agent--repo-excluded-p "bereal-sre-infra"))
+        (should (my/todo-agent--repo-excluded-p "doom"))
+        (should-not (my/todo-agent--repo-excluded-p "cocktails"))
+        (should-not (my/todo-agent--repo-excluded-p "xbereal-x")) ; anchored
+        (should (zerop calls)))
+      ;; Path patterns: the helper is asked at most once per check.
+      (setq calls 0)
+      (let ((my/todo-agent-agenda-excluded-repos
+             '("/home/me/work/pro/*" "~/work/perso/*")))
+        (should-not (my/todo-agent--repo-excluded-p "doom"))
+        (should (= calls 1)))))
+  ;; Helper missing: path patterns match nothing, label patterns still work.
+  (let ((my/todo-agent-helper "/nonexistent/workmux-todo")
+        (my/todo-agent--cache nil)
+        (my/todo-agent-agenda-excluded-repos '("~/work/perso/*" "doom")))
+    (should-not (my/todo-agent--repo-excluded-p "cocktails"))
+    (should (my/todo-agent--repo-excluded-p "doom"))))
+
+(ert-deftest todo-agent-agenda-todo-list ()
+  (should (equal (my/todo-agent-test-agenda-titles nil #'org-todo-list)
+                 '("Plain task" "Hidden task" "Hidden child" "Visible child"
+                   "Shown task" "Hidden dated" "Shown dated")))
+  (should (equal (my/todo-agent-test-agenda-titles '("hidden") #'org-todo-list)
+                 '("Plain task" "Visible child" "Shown task" "Shown dated")))
+  (should (equal (my/todo-agent-test-agenda-titles '("hidden" "shown")
+                                                   #'org-todo-list)
+                 '("Plain task" "Shown dated")))
+  (should (equal (my/todo-agent-test-agenda-titles '("filerepo") #'org-todo-list)
+                 '("Hidden task" "Hidden child" "Visible child" "Shown task"
+                   "Hidden dated"))))
+
+(ert-deftest todo-agent-agenda-day-view ()
+  (let ((day (lambda () (org-agenda-list nil "2026-11-12" 1))))
+    (should (equal (my/todo-agent-test-agenda-titles nil day)
+                   '("Hidden dated" "Shown dated")))
+    (should (equal (my/todo-agent-test-agenda-titles '("hidden") day)
+                   '("Shown dated")))))
+
 (provide 'todo-agent-test)
 ;;; todo-agent-test.el ends here

@@ -17,6 +17,10 @@
 ;;   and profiles from the helper (cached `my/todo-agent-completion-ttl' s),
 ;;   the heading's slug for AGENT_WORKTREE (any other name accepted).
 ;; - The task gets an org :ID:; workmux-todo stores it in the worktree.
+;; - Agenda: tasks whose AGENT_REPO (inherited too) is in
+;;   `my/todo-agent-agenda-excluded-repos' (glob patterns on the label, or on
+;;   the repo path when they contain a /) are left out of every agenda view
+;;   (`org-agenda-skip-function-global').
 ;; - prefix X merge / approve-merge / local (workmux-finish.sh) call
 ;;   `my/todo-agent-state-by-id' and `my/todo-agent-mark-done-by-id' through
 ;;   emacsclient to offer marking the task DONE.
@@ -416,6 +420,60 @@ nil for other properties, or when there is nothing to offer."
          (org-back-to-heading t)
          (let ((slug (my/todo-agent--slug (my/todo-agent--title))))
            (unless (string-empty-p slug) (list slug ":ETC"))))))))
+
+;;; Agenda: hide tasks of some repos
+
+(defvar org-agenda-skip-function-global)
+
+(defvar my/todo-agent-agenda-excluded-repos nil
+  "Repos whose tasks are left out of the agenda, as glob patterns.
+A task is hidden when its AGENT_REPO, set on it or inherited from a parent
+task / #+PROPERTY:, matches one of them. nil (default) hides nothing.
+Patterns use shell wildcards (* ? [...], see `wildcard-to-regexp'):
+- without a /, matched against the AGENT_REPO label (\"doom\", \"bereal-*\");
+- with a /, matched against the repo's path as listed by
+  `my/todo-agent-helper' repos (~ is expanded), e.g. \"~/work/perso/*\".
+  Labels the helper does not know only match label patterns.
+E.g. in config.el:
+  (setq my/todo-agent-agenda-excluded-repos \='(\"doom\" \"~/work/perso/*\"))")
+
+(defun my/todo-agent--repo-path (label)
+  "Path of the repo LABEL from the helper (cached), or nil."
+  (seq-some (lambda (line)
+              (let ((f (split-string line "\t")))
+                (and (equal (car f) label) (cadr f))))
+            (my/todo-agent--helper-lines "repos")))
+
+(defun my/todo-agent--repo-excluded-p (label)
+  "Non-nil if the repo LABEL matches `my/todo-agent-agenda-excluded-repos'."
+  (let (path path-done)
+    (seq-some
+     (lambda (pat)
+       (if (not (string-search "/" pat))
+           (string-match-p (wildcard-to-regexp pat) label)
+         (unless path-done
+           (setq path (my/todo-agent--repo-path label) path-done t))
+         (and path
+              (string-match-p (wildcard-to-regexp (expand-file-name pat))
+                              (directory-file-name (expand-file-name path))))))
+     my/todo-agent-agenda-excluded-repos)))
+
+(defun my/todo-agent-agenda-excluded-p ()
+  "Non-nil if the entry at point belongs to an excluded repo.
+See `my/todo-agent-agenda-excluded-repos'."
+  (when-let* ((my/todo-agent-agenda-excluded-repos)
+              (label (org-entry-get nil "AGENT_REPO" t)))
+    (and (my/todo-agent--repo-excluded-p label) t)))
+
+(defun my/todo-agent-agenda-skip ()
+  "Agenda skip function: skip entries of excluded repos.
+Returns the position of the next heading (sub-tasks are checked on their
+own: they may set another AGENT_REPO), or nil to keep the entry."
+  (when (my/todo-agent-agenda-excluded-p)
+    (save-excursion (or (outline-next-heading) (point-max)))))
+
+(with-eval-after-load 'org-agenda
+  (setq org-agenda-skip-function-global #'my/todo-agent-agenda-skip))
 
 (with-eval-after-load 'org
   (dolist (p my/todo-agent-properties)
