@@ -337,6 +337,10 @@ run timers at once, so the AGNT flow runs synchronously."
                (cl-position "AGNT(g)" kws :test #'equal)
                (cl-position "|" kws :test #'equal)))))
 
+(ert-deftest todo-agent-agnt-face ()
+  (should (eq (cdr (assoc "AGNT" org-todo-keyword-faces)) 'my/org-todo-agent))
+  (should (equal (face-attribute 'my/org-todo-agent :foreground nil t) "#82aaff")))
+
 (ert-deftest todo-agent-agnt-success ()
   (my/todo-agent-test-with-fixture
     (let* ((args (expand-file-name "args" dir))
