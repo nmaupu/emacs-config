@@ -79,9 +79,10 @@
 (after! dap-ui
   (setq! dap-ui-variable-length 200))
 
-;; Force refreshing treemacs panes
-(after! lsp-treemacs
-  (lsp-treemacs-sync-mode 1))
+;; Do NOT enable `lsp-treemacs-sync-mode': treemacs is disabled, and the mode
+;; mirrors every LSP root (i.e. every git worktree) into treemacs' persist
+;; file. Once a worktree is deleted, the next LSP import in any Emacs makes
+;; treemacs restore that file and prompt "Project X at Y cannot be read."
 
 ;; Make debugger usable using emacs in console
 (unless (display-graphic-p)
