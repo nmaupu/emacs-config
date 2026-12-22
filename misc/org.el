@@ -18,6 +18,11 @@
 (defvar my/org-stamped-done-states '("DONE" "KILL" "ARCHIVE")
   "TODO states that get a completion date appended to the heading.")
 
+(defface my/org-todo-agent
+  '((t :inherit (bold org-todo) :foreground "#82aaff"))
+  "Face for the AGNT TODO keyword (blue)."
+  :group 'org-faces)
+
 (defun my/org-todo-archive-file ()
   (expand-file-name "TODO-old.org" org-directory))
 
@@ -27,15 +32,16 @@
     (setf (car org-todo-keywords)
           (append (car org-todo-keywords) '("ARCHIVE(a)"))))
   ;; AGNT: STRT done by a Pi agent (misc/todo-agent.el), right after STRT,
-  ;; same face.
+  ;; in blue.
   (unless (member "AGNT(g)" (car org-todo-keywords))
     (let* ((kws (car org-todo-keywords))
            (pos (1+ (or (cl-position "STRT(s)" kws :test #'equal)
                         (cl-position "|" kws :test #'equal)))))
       (setf (car org-todo-keywords)
             (append (seq-take kws pos) '("AGNT(g)") (seq-drop kws pos)))))
-  (when-let* ((face (cdr (assoc "STRT" org-todo-keyword-faces))))
-    (add-to-list 'org-todo-keyword-faces (cons "AGNT" face)))
+  (setq org-todo-keyword-faces
+        (cons '("AGNT" . my/org-todo-agent)
+              (assoc-delete-all "AGNT" org-todo-keyword-faces)))
   (setq org-archive-save-context-info nil ; no :ARCHIVE_TIME: etc. properties
         org-archive-reversed-order t))    ; newest archived entries on top
 
