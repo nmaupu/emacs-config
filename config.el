@@ -306,6 +306,11 @@
 (load! "misc/org.el")
 (load! "misc/org-daily.el")
 (load! "misc/todo-agent.el")
+;; Agenda: hide tasks of these repos (AGENT_REPO label, or repo path when
+;; the pattern has a /; wildcards allowed).
+(setq my/todo-agent-agenda-excluded-repos
+      '("doom"
+        "~/work/perso/*"))
 
 ;; TODO Debug
 ;; https://discourse.doomemacs.org/t/permanently-display-workspaces-in-the-tab-bar/4088
