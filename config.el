@@ -275,6 +275,14 @@
   sh-basic-offset 2
   tab-width 2)
 
+;; Rust: indent with 2 spaces (rust-mode and rust-ts-mode).
+;; Formatting on save (rustfmt) uses ~/.config/rustfmt/rustfmt.toml (tab_spaces = 2).
+(setq-hook! '(rust-mode-hook rust-ts-mode-hook)
+  indent-tabs-mode nil
+  rust-indent-offset 2
+  rust-ts-mode-indent-offset 2
+  tab-width 2)
+
 ;; treesitter configuration
 
 ;;(setq treesit-language-source-alist
