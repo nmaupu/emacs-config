@@ -269,6 +269,12 @@
   (setq jsonnet-indent-level 2)
   )
 
+;; Shell scripts: indent with 2 spaces (sh-mode and bash-ts-mode)
+(setq-hook! '(sh-mode-hook bash-ts-mode-hook)
+  indent-tabs-mode nil
+  sh-basic-offset 2
+  tab-width 2)
+
 ;; treesitter configuration
 
 ;;(setq treesit-language-source-alist
